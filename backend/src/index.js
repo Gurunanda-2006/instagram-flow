@@ -46,10 +46,12 @@ app.get('/api/test-dm', async (req, res) => {
   if (!igsid) return res.status(400).json({ error: 'Pass ?igsid=XXXX&message=hello' });
   try {
     const axios = require('axios');
+    const token = process.env.IG_ACCESS_TOKEN?.trim();
+    const host = token?.startsWith('IG') ? 'https://graph.instagram.com' : 'https://graph.facebook.com';
     const result = await axios.post(
-      `https://graph.instagram.com/v22.0/${process.env.IG_BUSINESS_ACCOUNT_ID}/messages`,
+      `${host}/v22.0/${process.env.IG_BUSINESS_ACCOUNT_ID?.trim()}/messages`,
       { recipient: { id: igsid }, message: { text: message || 'Test DM from InstaFlow ✅' } },
-      { params: { access_token: process.env.IG_ACCESS_TOKEN } }
+      { params: { access_token: token } }
     );
     res.json({ success: true, result: result.data });
   } catch (err) {

@@ -14,9 +14,21 @@
 
 const axios = require('axios');
 
-const BASE_URL  = 'https://graph.instagram.com/v21.0';
-const IG_USER   = () => process.env.IG_BUSINESS_ACCOUNT_ID;
-const TOKEN     = () => process.env.IG_ACCESS_TOKEN;
+const IG_USER   = () => process.env.IG_BUSINESS_ACCOUNT_ID?.trim();
+const TOKEN     = () => process.env.IG_ACCESS_TOKEN?.trim();
+
+/**
+ * Dynamically selects the Graph API host:
+ * - If the token starts with 'IG' (Instagram User Token), use graph.instagram.com
+ * - If the token starts with 'EA' (Facebook Page/User Token from Meta Explorer), use graph.facebook.com
+ */
+const BASE_URL  = () => {
+  const token = TOKEN();
+  if (token && token.startsWith('IG')) {
+    return 'https://graph.instagram.com/v21.0';
+  }
+  return 'https://graph.facebook.com/v21.0';
+};
 
 // ─── Helper ───────────────────────────────────────────────────────────────────
 function igError(context, err) {
@@ -48,7 +60,7 @@ async function createMediaContainer(mediaUrl, caption, isReel = false) {
       params.image_url  = mediaUrl;
     }
 
-    const res = await axios.post(`${BASE_URL}/${IG_USER()}/media`, null, { params });
+    const res = await axios.post(`${BASE_URL()}/${IG_USER()}/media`, null, { params });
     return res.data.id;
   } catch (err) {
     throw igError('createContainer', err);
@@ -69,7 +81,7 @@ async function publishContainer(containerId) {
   await waitForContainerReady(containerId);
 
   try {
-    const res = await axios.post(`${BASE_URL}/${IG_USER()}/media_publish`, null, {
+    const res = await axios.post(`${BASE_URL()}/${IG_USER()}/media_publish`, null, {
       params: {
         creation_id:  containerId,
         access_token: TOKEN(),
@@ -91,7 +103,7 @@ async function waitForContainerReady(containerId) {
   const DELAY_MS     = 3000;
 
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
-    const res = await axios.get(`${BASE_URL}/${containerId}`, {
+    const res = await axios.get(`${BASE_URL()}/${containerId}`, {
       params: { fields: 'status_code', access_token: TOKEN() },
     });
 
@@ -118,7 +130,7 @@ async function waitForContainerReady(containerId) {
 async function sendPrivateReply(commentId, message) {
   try {
     const res = await axios.post(
-      `${BASE_URL}/${IG_USER()}/messages`,
+      `${BASE_URL()}/${IG_USER()}/messages`,
       {
         recipient: { comment_id: commentId },
         message:   { text: message },
@@ -143,7 +155,7 @@ async function sendPrivateReply(commentId, message) {
 async function replyToComment(commentId, username, replyText) {
   try {
     await axios.post(
-      `${BASE_URL}/${commentId}/replies`,
+      `${BASE_URL()}/${commentId}/replies`,
       null,
       {
         params: {
@@ -168,7 +180,7 @@ async function replyToComment(commentId, username, replyText) {
 async function subscribeAccountToWebhook() {
   try {
     const res = await axios.post(
-      `${BASE_URL}/${IG_USER()}/subscribed_apps`,
+      `${BASE_URL()}/${IG_USER()}/subscribed_apps`,
       null,
       {
         params: {
@@ -192,13 +204,26 @@ async function subscribeAccountToWebhook() {
  */
 async function refreshLongLivedToken() {
   try {
-    const res = await axios.get(`${BASE_URL}/refresh_access_token`, {
-      params: {
-        grant_type:   'ig_refresh_token',
-        access_token: TOKEN(),
-      },
-    });
-    return res.data;
+    const token = TOKEN();
+    if (token && token.startsWith('IG')) {
+      const res = await axios.get('https://graph.instagram.com/refresh_access_token', {
+        params: {
+          grant_type:   'ig_refresh_token',
+          access_token: token,
+        },
+      });
+      return res.data;
+    } else {
+      const res = await axios.get('https://graph.facebook.com/v21.0/oauth/access_token', {
+        params: {
+          grant_type:        'fb_exchange_token',
+          client_id:         process.env.IG_APP_ID?.trim(),
+          client_secret:     process.env.IG_APP_SECRET?.trim(),
+          fb_exchange_token: token,
+        },
+      });
+      return res.data;
+    }
   } catch (err) {
     throw igError('refreshToken', err);
   }
@@ -216,7 +241,7 @@ async function refreshLongLivedToken() {
  */
 async function deleteInstagramPost(igMediaId) {
   try {
-    const res = await axios.delete(`${BASE_URL}/${igMediaId}`, {
+    const res = await axios.delete(`${BASE_URL()}/${igMediaId}`, {
       params: { access_token: TOKEN() },
     });
     console.log(`[IG] Post ${igMediaId} deleted from Instagram:`, res.data);
